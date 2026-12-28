@@ -1,0 +1,41 @@
+name: captures-sonarqube
+on: workflow_dispatch
+jobs:
+  sonar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extraire le projet
+        run: unzip -q *.zip -d src
+      - name: Démarrer SonarQube
+        run: |
+          docker run -d --name sq -p 9000:9000 sonarqube:community
+          timeout 300 bash -c 'until curl -s localhost:9000/api/system/status | grep -q "\"UP\""; do sleep 5; done'
+          curl -sf -u admin:admin -X POST "localhost:9000/api/users/change_password" --data-urlencode login=admin --data-urlencode previousPassword=admin --data-urlencode 'password=TechBuy-Audit-2026!'
+          curl -sf -u 'admin:TechBuy-Audit-2026!' -X POST "localhost:9000/api/settings/set?key=sonar.forceAuthentication&value=false"
+      - name: Analyser le code
+        run: |
+          TOKEN=$(curl -sf -u 'admin:TechBuy-Audit-2026!' -X POST "localhost:9000/api/user_tokens/generate?name=ci" | jq -r .token)
+          docker run --rm --network host -u root -e SONAR_HOST_URL=http://localhost:9000 -e SONAR_TOKEN=$TOKEN -v "$(echo $PWD/src/*):/usr/src" sonarsource/sonar-scanner-cli -Dsonar.projectKey=techbuy -Dsonar.exclusions=**/node_modules/**,**/vendor/**
+          sleep 10
+          timeout 300 bash -c 'until curl -s "localhost:9000/api/ce/activity_status" | grep -q "\"pending\":0,\"inProgress\":0\|\"inProgress\":0,\"pending\":0"; do sleep 5; done'
+      - name: Prendre les captures
+        run: |
+          pip install playwright==1.47.0
+          playwright install --with-deps chromium
+          cat > shot.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          B='http://localhost:9000'
+          Q='/project/issues?id=techbuy&issueStatuses=OPEN,CONFIRMED&impactSoftwareQualities='
+          pages={'overview':'/dashboard?id=techbuy&codeScope=overall','security':Q+'SECURITY',
+                 'reliability':Q+'RELIABILITY','hotspots':'/security_hotspots?id=techbuy'}
+          with sync_playwright() as p:
+              pg=p.chromium.launch().new_page(viewport={'width':1440,'height':1000})
+              for name,url in pages.items():
+                  pg.goto(B+url); pg.wait_for_timeout(8000); pg.screenshot(path=name+'.png')
+          PY
+          python shot.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: captures
+          path: '*.png'
