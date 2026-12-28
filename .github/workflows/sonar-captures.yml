@@ -18,7 +18,7 @@ jobs:
           TOKEN=$(curl -sf -u 'admin:TechBuy-Audit-2026!' -X POST "localhost:9000/api/user_tokens/generate?name=ci" | jq -r .token)
           docker run --rm --network host -u root -e SONAR_HOST_URL=http://localhost:9000 -e SONAR_TOKEN=$TOKEN -v "$(echo $PWD/src/*):/usr/src" sonarsource/sonar-scanner-cli -Dsonar.projectKey=techbuy -Dsonar.exclusions=**/node_modules/**,**/vendor/**
           sleep 10
-          timeout 300 bash -c 'until curl -s "localhost:9000/api/ce/activity_status" | grep -q "\"pending\":0,\"inProgress\":0\|\"inProgress\":0,\"pending\":0"; do sleep 5; done'
+          timeout 300 bash -c 'until curl -s -u "admin:TechBuy-Audit-2026!" "localhost:9000/api/ce/component?component=techbuy" | jq -e ".queue == [] and .current.status == \"SUCCESS\"" >/dev/null; do sleep 5; done'
       - name: Prendre les captures
         run: |
           pip install playwright==1.47.0
