@@ -19,6 +19,9 @@ jobs:
           docker run --rm --network host -u root -e SONAR_HOST_URL=http://localhost:9000 -e SONAR_TOKEN=$TOKEN -v "$(echo $PWD/src/*):/usr/src" sonarsource/sonar-scanner-cli -Dsonar.projectKey=techbuy -Dsonar.exclusions=**/node_modules/**,**/vendor/**
           sleep 10
           timeout 300 bash -c 'until curl -s -u "admin:TechBuy-Audit-2026!" "localhost:9000/api/ce/component?component=techbuy" | jq -e ".queue == [] and .current.status == \"SUCCESS\"" >/dev/null; do sleep 5; done'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Prendre les captures
         run: |
           pip install playwright==1.47.0
